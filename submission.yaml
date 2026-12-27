@@ -11,4 +11,7 @@ env:
   # full = inventory, plan, work, check, verify; single = the plain agent loop
   PLE_MODE: "full"
   PLE_VERIFY_ROUNDS: "2"
+  PLE_TOKEN_BUDGET: "90000000"
   COMPACT_AT_TOKENS: "150000"
+  MAX_OUTPUT_TOKENS: "65536"
+  PLE_NUDGE_EARLY_STOP: "1"

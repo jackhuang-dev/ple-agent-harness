@@ -87,6 +87,7 @@ SUMMARY_MAX_SEC = 900
 # agents) after which an agent wraps up; 0 means no limit. Keeps local runs on
 # a metered endpoint within a budget.
 TOKEN_BUDGET = int(os.environ.get("PLE_TOKEN_BUDGET", "0") or 0)
+NUDGE_EARLY_STOP = os.environ.get("PLE_NUDGE_EARLY_STOP", "0") == "1"
 
 
 def tokens_used(session: Any) -> int:
@@ -944,6 +945,7 @@ class Agent:
     ]
     # whether this agent's answers become the task's final message
     self.final = final
+    self.early_nudges = 0
     self.mcp_from = mcp_from
     self.mcp_prompt = ""
     self.mcp: dict[str, tuple[MCPServer, dict[str, Any]]] = {}
@@ -1100,6 +1102,26 @@ class Agent:
             self.answer = text
           if not self.final:
             return text
+          if (
+              NUDGE_EARLY_STOP
+              and self.final
+              and self.name == "worker"
+              and visible(reply.text)
+              and self.early_nudges == 0
+              and left is not None
+              and left - self.finish_margin > 1800
+              and not over_budget(self.session, self.budget_share)
+          ):
+            self.early_nudges += 1
+            self.messages.append({
+                "role": "user",
+                "content": (
+                    "If any deliverable is unfinished, continue with tools"
+                    " now. If everything is done, reply again with your final"
+                    " summary listing each deliverable path."
+                ),
+            })
+            continue
           return text or self.answer or self.session.final_message
         nudges += 1  # only consecutive empty turns end the run
         self.messages.append({

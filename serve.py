@@ -398,7 +398,13 @@ class Run:
         session, WORKER, final=True, mcp_from=planner, name="worker"
     )
     worker.budget_share = WORK_BUDGET_SHARE
-    summary = await worker.run(self.worker_prompt(), self.until(CHECK_SHARE))
+    try:
+      summary = await worker.run(self.worker_prompt(), self.until(CHECK_SHARE))
+    except taskbridge.Cancelled:
+      raise
+    except Exception as exc:  # pylint: disable=broad-except
+      await session.log(f"worker failed: {exc!r}")
+      summary = worker.answer or session.final_message or ""
     # fixes may use the rest of the token budget
     worker.budget_share = 1.0
     # with verification off, the file check still gets one round

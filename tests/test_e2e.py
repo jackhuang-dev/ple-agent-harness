@@ -342,6 +342,59 @@ def test_transient_errors_are_retried(env, monkeypatch):
   assert s.text(e.memo) == MEMO
 
 
+def test_worker_model_failure_still_checks_and_lists_deliverables(env):
+  e = env()
+  m, s = e.model, e.session
+  m.script("planner", plan_reply(e.memo))
+  m.script(
+      "worker",
+      reply_tools(write_memo(e)),
+      reply_error(403, "credits exhausted"),
+  )
+  m.defaults["verifier"] = reply_text("PASS")
+  final = run_async(serve.solve(s))
+
+  assert any("worker failed" in line for line in s.logs), s.logs
+  assert s.text(e.memo) == MEMO
+  assert "Deliverables:" in final, final
+
+
+def test_early_final_answer_is_nudged_once(env, monkeypatch):
+  e = env(light=True)
+  monkeypatch.setattr(core, "NUDGE_EARLY_STOP", True)
+  m, s = e.model, e.session
+  m.script("planner", plan_reply(e.memo))
+  m.script(
+      "worker",
+      reply_text("Now I will write the memo."),
+      reply_tools(write_memo(e)),
+      reply_text("SUMMARY: memo written."),
+  )
+  final = run_async(serve.solve(s))
+
+  workers = m.of("worker")
+  assert len(workers) == 3, workers
+  assert "If any deliverable is unfinished" in workers[1].last_user
+  assert s.text(e.memo) == MEMO
+  assert final.startswith("SUMMARY: memo written.")
+
+
+def test_early_stop_nudge_skipped_when_time_is_short(env, monkeypatch):
+  e = env(light=True, budget=8)
+  monkeypatch.setattr(core, "NUDGE_EARLY_STOP", True)
+  m, s = e.model, e.session
+  m.script(
+      "worker",
+      reply_text("Now I will write the memo."),
+  )
+  final = run_async(core.Agent(s, name="worker").run())
+
+  workers = m.of("worker")
+  assert len(workers) == 1, workers
+  assert all("If any deliverable is unfinished" not in user for user in workers[0].user_texts)
+  assert final == "Now I will write the memo."
+
+
 def test_verify_round_runs_after_the_worker_used_its_time_share(env):
   e = env(light=True)  # budget 3600 s; the clock is moved, so the test stays fast
   m, s = e.model, e.session
